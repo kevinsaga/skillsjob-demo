@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12372a">
+<meta name="robots" content="noindex">
+<title>SkillsJob Demo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{--g:#12372a;--a:#e0a526;--bg:#f4f3ee;--c:#fff;--t:#17211d;--m:#66736d}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--t)}
+  header{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+  header b{font-size:18px}
+  header span{display:block;font-size:12px;opacity:.75}
+  main{max-width:520px;margin:0 auto;padding:12px 16px 40px}
+  .tabs{display:flex;gap:6px;margin-bottom:14px}
+  button{font:inherit;border:1px solid #cfd4d0;background:var(--c);color:var(--t);border-radius:10px;padding:9px 14px;cursor:pointer}
+  .tabs button{flex:1;padding:9px 4px;font-size:14px}
+  .tabs button[aria-selected=true],button.p{background:var(--g);border-color:var(--g);color:#fff}
+  .card{background:var(--c);border-radius:14px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
+  .card.new{border-left:4px solid var(--a)}
+  .card h3{margin:0 0 4px;font-size:16px}
+  .card p{margin:0;color:var(--m);font-size:14px}
+  .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--m);margin:18px 0 8px}
+  #msg{font-size:13px;color:var(--m);margin:8px 0 0}
+</style>
+</head>
+<body>
+<header><b>SkillsJob</b><span>Demo · made-up data · not connected to the live portal</span></header>
+<main>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <div id="list"></div>
+  <h2>Try it on this device</h2>
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <button id="install">Install app</button>
+      <button id="notify">Send test alert</button>
+      <button id="reset">Start over</button>
+    </div>
+    <p id="msg" aria-live="polite"></p>
+  </div>
+</main>
+<script>
+const ROLES = {talent:'Talent', employer:'Employer', staff:'YMM staff'};
+const KEY = 'skillsjob-demo';
+const start = () => ({role:'talent', stage:'requested'});
+let s;
+try { s = JSON.parse(localStorage.getItem(KEY)) || start(); } catch { s = start(); }
+
+// One CV request moves through: requested -> accepted -> released -> hired (or declined)
+const VIEW = {
+  requested: {
+    talent: ['An employer wants your CV', 'Demo Engineering Sdn Bhd asked for your CV for a technician role.', [['Accept and attach sample CV','accepted'],['Decline','declined']]],
+    employer: ['CV requested', 'Waiting for Aiman R. to agree.'],
+    staff: ['CV request open', 'Demo Engineering → Aiman R. Waiting for the candidate.']
+  },
+  accepted: {
+    talent: ['CV sent to YMM', 'YMM checks it before the employer sees it.'],
+    employer: ['Candidate agreed', 'YMM is checking the CV.'],
+    staff: ['CV ready for your check', 'Aiman R. accepted the request.', [['Release CV','released']]]
+  },
+  released: {
+    talent: ['CV released', 'Demo Engineering can now see your CV and contact details.'],
+    employer: ['CV available', 'Aiman Rahman · sample CV.'],
+    staff: ['CV released', 'Record the outcome when you hear back.', [['Mark as hired','hired']]]
+  },
+  hired: {
+    talent: ['You are marked as hired', 'Congratulations.'],
+    employer: ['Hire recorded', 'YMM recorded Aiman Rahman as hired.'],
+    staff: ['Outcome recorded', 'Hired.']
+  },
+  declined: {
+    talent: ['You declined', 'Your CV was not shared.'],
+    employer: ['Request declined', 'No CV was shared.'],
+    staff: ['Request closed', 'The candidate declined.']
+  }
+};
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+function el(tag, text, cls){ const e = document.createElement(tag); if(text) e.textContent = text; if(cls) e.className = cls; return e; }
+
+function render(){
+  localStorage.setItem(KEY, JSON.stringify(s));
+  $('tabs').replaceChildren(...Object.entries(ROLES).map(([k,v]) => {
+    const b = el('button', v + (VIEW[s.stage][k][2] ? ' ●' : ''));
+    b.setAttribute('role','tab'); b.setAttribute('aria-selected', k === s.role);
+    b.onclick = () => { s.role = k; render(); };
+    return b;
+  }));
+  const [title, body, actions] = VIEW[s.stage][s.role];
+  const card = el('div', '', actions ? 'card new' : 'card');
+  card.append(el('h3', title), el('p', body));
+  if (actions) {
+    const row = el('div', '', 'row');
+    actions.forEach(([label, next], i) => {
+      const b = el('button', label, i ? '' : 'p');
+      b.onclick = () => { s.stage = next; render(); alertFor(next); };
+      row.append(b);
+    });
+    card.append(row);
+  }
+  $('list').replaceChildren(el('h2', actions ? 'Needs your action' : 'Latest update'), card);
+}
+
+async function showAlert(title, body){
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+  const reg = await navigator.serviceWorker.ready;
+  await reg.showNotification(title, {body, icon:'icon-192.png'});
+  return true;
+}
+// Who gets told when the request reaches each stage
+const NOTIFY = {accepted:'staff', released:'employer', hired:'talent', declined:'employer'};
+function alertFor(stage){
+  const who = NOTIFY[stage];
+  const [title, body] = VIEW[stage][who];
+  say(`Alert for ${ROLES[who]}: ${title}`);
+  showAlert(title, body);
+}
+
+let prompt;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
+$('install').onclick = async () => {
+  if (prompt) { prompt.prompt(); prompt = null; }
+  else say('Use the browser menu: "Install app" or "Add to Home screen". On iPhone: Share, then Add to Home Screen.');
+};
+$('notify').onclick = async () => {
+  if (!('Notification' in window)) return say('This browser does not support notifications here.');
+  if (await Notification.requestPermission() !== 'granted') return say('Notifications are blocked for this page.');
+  const [title, body] = VIEW[s.stage][s.role];
+  await showAlert(title, body);
+  say('Test alert sent.');
+};
+$('reset').onclick = () => { s = start(); say(''); render(); };
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+render();
+</script>
+</body>
+</html>
